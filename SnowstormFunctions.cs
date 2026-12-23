@@ -30,7 +30,8 @@ public class SnowstormFunctions
         [McpToolProperty("semantic_tag", "string", false, Description = "Optional semantic tag filter, e.g. disorder, finding, procedure, body structure, substance.")]            string? semanticTag,
         [McpToolProperty("limit",        "number", false, Description = "Maximum results to return, 1-10000 (default 10).")]                                                       int? limit)
     {
-        _logger.LogInformation("search_concepts: term={Term} tag={Tag} limit={Limit}", term, semanticTag, limit);
+        // R130: a search term is clinical text, so the log carries its length, never the term.
+        _logger.LogInformation("search_concepts: termLength={TermLength} tag={Tag} limit={Limit}", term?.Trim().Length ?? 0, semanticTag, limit);
         // Snowstorm requires 3-250 characters; an empty term silently returns arbitrary concepts.
         if (string.IsNullOrWhiteSpace(term) || term.Trim().Length is < 3 or > 250)
             return JsonSerializer.Serialize(new { error = "Search term must be 3 to 250 characters; use a single short clinical term (a few words), not a sentence." });
@@ -184,7 +185,8 @@ public class SnowstormFunctions
         [McpToolProperty("ecl",   "string", true,  Description = "SNOMED CT Expression Constraint Language expression, e.g. \"<< 73211009\".")] string ecl,
         [McpToolProperty("limit", "number", false, Description = "Maximum results to return, 1-10000 (default 20).")]                           int? limit)
     {
-        _logger.LogInformation("ecl_query: {Ecl}", ecl);
+        // R130: an expression can carry a description filter (clinical text), so only its length is logged.
+        _logger.LogInformation("ecl_query: eclLength={EclLength}", ecl?.Length ?? 0);
         // An empty ECL expression silently returns arbitrary concepts.
         if (string.IsNullOrWhiteSpace(ecl))
             return JsonSerializer.Serialize(new { error = "ecl must be a non-empty SNOMED CT Expression Constraint Language expression, e.g. \"<< 73211009\"." });

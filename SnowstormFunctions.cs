@@ -30,20 +30,21 @@ public class SnowstormFunctions
         [McpToolProperty("semantic_tag", "string", false, Description = "Optional semantic tag filter, e.g. disorder, finding, procedure, body structure, substance.")]            string? semanticTag,
         [McpToolProperty("limit",        "number", false, Description = "Maximum results to return, 1-10000 (default 10).")]                                                       int? limit)
     {
-        _logger.LogInformation("search_concepts: term={Term} tag={Tag} limit={Limit}", term, semanticTag, limit);
+        // R130: a search term is clinical text, so the log carries its length, never the term.
+        _logger.LogInformation("search_concepts: termLength={TermLength} tag={Tag} limit={Limit}", term?.Trim().Length ?? 0, semanticTag, limit);
         // Snowstorm requires 3-250 characters; an empty term silently returns arbitrary concepts.
         if (string.IsNullOrWhiteSpace(term) || term.Trim().Length is < 3 or > 250)
             return JsonSerializer.Serialize(new { error = "Search term must be 3 to 250 characters; use a single short clinical term (a few words), not a sentence." });
         if (LimitError(limit) is { } limitError)
             return limitError;
-        var url = $"{SnowstormBase}/concepts?term={Uri.EscapeDataString(term.Trim())}&active=true&limit={limit ?? 10}";
+        string? eclFilter = null;
         if (!string.IsNullOrWhiteSpace(semanticTag))
         {
             if (!SemanticTagRoots.TryGetValue(semanticTag.Trim(), out var rootId))
                 return JsonSerializer.Serialize(new { error = $"Unknown semantic tag '{semanticTag}'. Known tags: {string.Join(", ", SemanticTagRoots.Keys)}" });
-            url += $"&ecl={Uri.EscapeDataString($"<< {rootId}")}";
+            eclFilter = $"<< {rootId}";
         }
-        return await FetchConcepts(new Uri(url));
+        return await FetchConcepts(new ConceptSearch(TermFilter: term.Trim(), EclFilter: eclFilter, Limit: limit ?? 10));
     }
 
     // ── get_ancestors ─────────────────────────────────────────────────────────
@@ -56,8 +57,7 @@ public class SnowstormFunctions
         _logger.LogInformation("get_ancestors: {Id}", conceptId);
         if (!IsValidSctId(conceptId))
             return SctIdError("concept_id", conceptId);
-        var url = $"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString($">> {conceptId!.Trim()}")}&active=true&limit=50";
-        return await FetchConcepts(new Uri(url));
+        return await FetchConcepts(new ConceptSearch(EclFilter: $">> {conceptId!.Trim()}", Limit: 50));
     }
 
     // ── get_children ──────────────────────────────────────────────────────────
@@ -70,8 +70,7 @@ public class SnowstormFunctions
         _logger.LogInformation("get_children: {Id}", conceptId);
         if (!IsValidSctId(conceptId))
             return SctIdError("concept_id", conceptId);
-        var url = $"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString($"<! {conceptId!.Trim()}")}&active=true&limit=50";
-        return await FetchConcepts(new Uri(url));
+        return await FetchConcepts(new ConceptSearch(EclFilter: $"<! {conceptId!.Trim()}", Limit: 50));
     }
 
     // ── get_parents ───────────────────────────────────────────────────────────
@@ -84,8 +83,7 @@ public class SnowstormFunctions
         _logger.LogInformation("get_parents: {Id}", conceptId);
         if (!IsValidSctId(conceptId))
             return SctIdError("concept_id", conceptId);
-        var url = $"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString($">! {conceptId!.Trim()}")}&active=true&limit=50";
-        return await FetchConcepts(new Uri(url));
+        return await FetchConcepts(new ConceptSearch(EclFilter: $">! {conceptId!.Trim()}", Limit: 50));
     }
 
     // ── get_concept ───────────────────────────────────────────────────────────
@@ -184,14 +182,14 @@ public class SnowstormFunctions
         [McpToolProperty("ecl",   "string", true,  Description = "SNOMED CT Expression Constraint Language expression, e.g. \"<< 73211009\".")] string ecl,
         [McpToolProperty("limit", "number", false, Description = "Maximum results to return, 1-10000 (default 20).")]                           int? limit)
     {
-        _logger.LogInformation("ecl_query: {Ecl}", ecl);
+        // R130: an expression can carry a description filter (clinical text), so only its length is logged.
+        _logger.LogInformation("ecl_query: eclLength={EclLength}", ecl?.Length ?? 0);
         // An empty ECL expression silently returns arbitrary concepts.
         if (string.IsNullOrWhiteSpace(ecl))
             return JsonSerializer.Serialize(new { error = "ecl must be a non-empty SNOMED CT Expression Constraint Language expression, e.g. \"<< 73211009\"." });
         if (LimitError(limit) is { } limitError)
             return limitError;
-        var url = $"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString(ecl)}&active=true&limit={limit ?? 20}";
-        return await FetchConcepts(new Uri(url));
+        return await FetchConcepts(new ConceptSearch(EclFilter: ecl, Limit: limit ?? 20));
     }
 
     // Semantic tag → SNOMED hierarchy root concept (ECL-based, reliable on this instance)
@@ -285,23 +283,40 @@ public class SnowstormFunctions
         return data["total"]?.GetValue<long>() ?? 0;
     }
 
-    private async Task<string> FetchConcepts(Uri uri)
+    // R131: the term and the expression travel in a POST body, never in the address,
+    // so neither the request telemetry (dependencies) nor any proxy log records them.
+    private sealed record ConceptSearch(string? TermFilter = null, string? EclFilter = null, int Limit = 10);
+
+    private static readonly string ConceptSearchUrl = $"{SnowstormBase}/concepts/search";
+
+    private async Task<string> FetchConcepts(ConceptSearch search)
     {
+        // No activeFilter: today's GET sent "active=true", which Snowstorm ignores (its parameter
+        // is activeFilter), so results have always been unfiltered. This change keeps them identical;
+        // filtering out inactive concepts is its own, later change.
+        var body = new JsonObject { ["limit"] = search.Limit };
+        if (search.TermFilter is not null) body["termFilter"] = search.TermFilter;
+        if (search.EclFilter is not null) body["eclFilter"] = search.EclFilter;
+
         HttpResponseMessage response;
         try
         {
-            response = await _http.GetAsync(uri);
+            using var content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json");
+            response = await _http.PostAsync(ConceptSearchUrl, content);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
         {
-            _logger.LogError(ex, "Snowstorm unreachable: {Uri}", uri);
+            // The address holds no term, and an HttpClient exception never carries the request body.
+            _logger.LogError(ex, "Snowstorm unreachable: POST {Url}", ConceptSearchUrl);
             return JsonSerializer.Serialize(new { error = $"Could not reach the Snowstorm terminology server: {ex.Message}" });
         }
 
         var json = await response.Content.ReadAsStringAsync();
         if (!response.IsSuccessStatusCode)
         {
-            _logger.LogWarning("Snowstorm returned {Status} for {Uri}: {Body}", (int)response.StatusCode, uri, json);
+            // Snowstorm's answer can quote the term or the expression (an ECL syntax error does),
+            // so the log carries its status and length only; the caller still gets the message.
+            _logger.LogWarning("Snowstorm returned {Status} for POST {Url} ({BodyLength} bytes)", (int)response.StatusCode, ConceptSearchUrl, json.Length);
             return SnowstormErrorJson(response.StatusCode, json);
         }
 

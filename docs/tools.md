@@ -29,6 +29,8 @@ Search SNOMED CT concepts by term, optionally filtered by semantic tag.
 [{"id":"195967001","fsn":"Asthma (disorder)","pt":"Asthma"}]
 ```
 
+Only active concepts are returned; inactive (retired) concepts are filtered out.
+
 The `semantic_tag` filter disambiguates overloaded words — searching `cold` with
 `semantic_tag=disorder` returns *Common cold* and *Cold burn* rather than temperature qualifiers.
 

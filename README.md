@@ -5,6 +5,8 @@ MCP Server is written in C# in .NET 10 and is designed to be deployed to Azure.
 
 Set the `SNOWSTORM_URL` app setting (or environment variable) to the base URL of your Snowstorm instance, e.g. `https://snowstorm.example.org`. If unset, it defaults to the placeholder `https://snowstorm.snomed.example.org`. For local development, add it to `local.settings.json` under `Values`.
 
+If your Snowstorm requires a key, set `SNOWSTORM_API_KEY`: every HTTPS request to the Snowstorm host then carries it in the `X-Snowstorm-Key` header. Store it as a secret (in Azure, a Key Vault reference). If unset, no header is sent.
+
 ## What the server says about itself
 
 `GET /api/Public/Terminology` (anonymous) returns the loaded SNOMED CT

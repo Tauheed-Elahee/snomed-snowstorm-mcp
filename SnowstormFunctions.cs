@@ -246,15 +246,19 @@ public class SnowstormFunctions
             ?? throw new HttpRequestException("Snowstorm returned a non-JSON response; check that SNOWSTORM_URL points at the Snowstorm API base URL.");
         var latest      = codesys?["items"]?[0]?["latestVersion"];
 
-        // 2. Parallel count queries
-        var activeConcTask = GetTotal($"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString("<< 138875005")}&active=true&limit=1");
+        // 2. Parallel count queries. ECL returns active concepts only, so the active count and the
+        // semantic-tag counts need no filter: these requests used to add "active=true", which
+        // Snowstorm ignores (the concepts route's parameter is activeFilter), and adding activeFilter
+        // beside an ECL changes no total but makes a cold request take minutes. The descriptions
+        // route has no active filter at all, so its total counts active and inactive descriptions.
+        var activeConcTask = GetTotal($"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString("<< 138875005")}&limit=1");
         var totalConcTask  = GetTotal($"{SnowstormBase}/concepts?limit=1");
-        var descTask       = GetTotal($"{SnowstormBase}/descriptions?active=true&limit=1");
+        var descTask       = GetTotal($"{SnowstormBase}/descriptions?limit=1");
 
-        // 3. Semantic tag counts — all 22 tags, fully parallel
+        // 3. Semantic tag counts — all 22 tags, fully parallel (active concepts, through ECL)
         var tagTasks = SemanticTagRoots.ToDictionary(
             kv => kv.Key,
-            kv => GetTotal($"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString($"<< {kv.Value}")}&active=true&limit=1"));
+            kv => GetTotal($"{SnowstormBase}/concepts?ecl={Uri.EscapeDataString($"<< {kv.Value}")}&limit=1"));
 
         await Task.WhenAll(new[] { activeConcTask, totalConcTask, descTask }
             .Concat(tagTasks.Values));

@@ -39,6 +39,20 @@ az functionapp config appsettings set -n <app-name> -g <resource-group> \
 If Snowstorm sits behind a path prefix (a common nginx layout serves the API at
 `/snowstorm/snomed-ct`), include it: `https://snomed.example.org/snowstorm/snomed-ct`.
 
+If the server in front of Snowstorm requires a key, set `SNOWSTORM_API_KEY`. Every
+HTTPS request to the Snowstorm host then carries it in the `X-Snowstorm-Key` header (no other
+address receives it); if unset, no header is sent. Keep the value
+in Key Vault and point the setting at it, so it never sits in the app's configuration as text:
+
+```bash
+az functionapp config appsettings set -n <app-name> -g <resource-group> \
+  --settings "SNOWSTORM_API_KEY=@Microsoft.KeyVault(SecretUri=https://<vault>.vault.azure.net/secrets/<secret-name>)"
+```
+
+The app's managed identity needs the **Key Vault Secrets User** role on the vault. Deploy the
+app with the key set before the server starts requiring it, so no request is refused between
+the two.
+
 ## 3. Build and deploy
 
 Merging to `main` deploys (`.github/workflows/deploy.yml`): the build is

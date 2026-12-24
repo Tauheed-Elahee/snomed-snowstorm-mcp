@@ -19,7 +19,10 @@ var host = new HostBuilder()
         {
             var snowstormHost = new Uri(SnowstormKeyHandler.SnowstormUrl).Host;
             // The unnamed client: what CreateClient() returns, which every Snowstorm call uses.
+            // No automatic redirects: .NET drops Authorization on a redirect but keeps custom
+            // headers, so a redirect to another host would carry the key there.
             services.AddHttpClient(string.Empty)
+                .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false })
                 .AddHttpMessageHandler(() => new SnowstormKeyHandler(snowstormHost, key));
         }
     })

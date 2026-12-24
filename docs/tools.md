@@ -127,5 +127,9 @@ Summary statistics for the loaded SNOMED CT edition. No parameters.
 }
 ```
 
+`active_concepts` and each `semantic_tags` count are active concepts (through ECL, which returns
+active concepts only). `total_concepts` counts active and inactive concepts, and `descriptions` counts
+active and inactive descriptions: Snowstorm's descriptions route has no active filter.
+
 Note: this tool fans out ~25 parallel count queries — it is intended for diagnostics, not
 per-request use.

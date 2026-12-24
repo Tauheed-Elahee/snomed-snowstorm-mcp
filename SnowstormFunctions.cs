@@ -291,10 +291,10 @@ public class SnowstormFunctions
 
     private async Task<string> FetchConcepts(ConceptSearch search)
     {
-        // No activeFilter: today's GET sent "active=true", which Snowstorm ignores (its parameter
-        // is activeFilter), so results have always been unfiltered. This change keeps them identical;
-        // filtering out inactive concepts is its own, later change.
-        var body = new JsonObject { ["limit"] = search.Limit };
+        // R133: active concepts only. The old GET sent "active=true", which Snowstorm ignores (its
+        // parameter is activeFilter), so term searches used to return inactive concepts as well.
+        // ECL results are active-only already; the filter changes nothing there.
+        var body = new JsonObject { ["activeFilter"] = true, ["limit"] = search.Limit };
         if (search.TermFilter is not null) body["termFilter"] = search.TermFilter;
         if (search.EclFilter is not null) body["eclFilter"] = search.EclFilter;
 
